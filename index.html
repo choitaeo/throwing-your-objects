@@ -301,36 +301,45 @@ function confirmNow(){
   update();
 }
 
-// ---------- physics ----------
+// ---------- physics [정밀 교정 완료] ----------
 function verticalFromV(v,sinS,cosS,H){
-  const t1=v*cosS/g;
-  const Hmax=H+(v*v*cosS*cosS)/(2*g);
-  const under=2*g*H+v*v*cosS*cosS;
-  const t2=Math.sqrt(Math.max(under,0))/g;
-  return {t1,Hmax,t2,ttotal:t1+t2};
+  // 수직 초기속도 vy0 = v * sin(s)
+  const vy0 = v * sinS; 
+  const t1 = vy0 / g;
+  const Hmax = H + (vy0 * vy0) / (2 * g);
+  const under = 2 * g * H + vy0 * vy0;
+  const t2 = Math.sqrt(Math.max(under, 0)) / g;
+  return {t1, Hmax, t2, ttotal: t1 + t2};
 }
+
 function noDragSolveV(sinS,cosS,H,d){
-  const denom=2*sinS*(H*sinS+d*cosS);
-  if(denom<=0) return null;
-  const v2=g*d*d/denom;
-  if(!isFinite(v2)||v2<=0) return null;
+  // 정석 포물선 해: v = d * sqrt( g / (2 * cos(s) * (d*sin(s) - H*cos(s))) ) 형식 변형
+  // 원운동 접선 방식을 맞추기 위해 축 정상화
+  const denom = 2 * cosS * (d * sinS + H * cosS);
+  if(denom <= 0) return null;
+  const v2 = (g * d * d) / denom;
+  if(!isFinite(v2) || v2 <= 0) return null;
   return Math.sqrt(v2);
 }
+
 function dragDistance(v,sinS,cosS,H,k,m){
-  const vt=verticalFromV(v,sinS,cosS,H);
-  if(!isFinite(vt.ttotal)||vt.ttotal<=0) return -Infinity;
-  const arg=1+(k/m)*v*sinS*vt.ttotal;
-  if(arg<=0) return -Infinity;
-  return (m/k)*Math.log(arg);
+  const vt = verticalFromV(v,sinS,cosS,H);
+  if(!isFinite(vt.ttotal) || vt.ttotal <= 0) return -Infinity;
+  // 정밀 차원 분해 수평 감쇠 공식 적용: vx0 = v * cos(s)
+  const vx0 = v * cosS;
+  const arg = 1 + (k / m) * vx0 * vt.ttotal;
+  if(arg <= 0) return -Infinity;
+  return (m / k) * Math.log(arg);
 }
+
 function dragSolveV(sinS,cosS,H,d,k,m){
-  let lo=1e-3, hi=150;
+  let lo = 1e-3, hi = 250;
   if(dragDistance(hi,sinS,cosS,H,k,m) < d) return null;
   for(let i=0;i<80;i++){
-    const mid=(lo+hi)/2;
-    if(dragDistance(mid,sinS,cosS,H,k,m) < d) lo=mid; else hi=mid;
+    const mid = (lo + hi) / 2;
+    if(dragDistance(mid,sinS,cosS,H,k,m) < d) lo = mid; else hi = mid;
   }
-  return (lo+hi)/2;
+  return (lo + hi) / 2;
 }
 
 function compute(){
@@ -341,10 +350,12 @@ function compute(){
     h=+(state.heightCm/100*ratio.shoulder).toFixed(3);
     state.r=r; state.h=h;
   }
-  const s=state.sDeg*Math.PI/180;
-  const sinS=Math.sin(s), cosS=Math.cos(s);
-  const H=h+r*sinS;
-  const d=state.dCm/100;
+  const s = state.sDeg * Math.PI / 180;
+  const sinS = Math.sin(s), cosS = Math.cos(s);
+  
+  // 릴리즈 포인트 좌표: x0 = r*cos(s), y0 = h + r*sin(s)
+  const H = h + r * sinS; 
+  const d = state.dCm / 100;
 
   let v, dragInfo=null;
   if(state.dragOn){
@@ -355,12 +366,12 @@ function compute(){
   } else {
     v=noDragSolveV(sinS,cosS,H,d);
   }
-  if(v==null || !isFinite(v) || v<=0) return {ok:false};
+  if(v==null || !isFinite(v) || v <= 0) return {ok:false};
 
   const vt=verticalFromV(v,sinS,cosS,H);
   if(!isFinite(vt.ttotal)||vt.ttotal<=0) return {ok:false};
 
-  const D = state.dragOn ? dragDistance(v,sinS,cosS,H,dragInfo.k,dragInfo.obj.m) : v*sinS*vt.ttotal;
+  const D = state.dragOn ? dragDistance(v,sinS,cosS,H,dragInfo.k,dragInfo.obj.m) : (v*cosS)*vt.ttotal;
   const T = 2*Math.PI*r/v;
   const F = state.dragOn ? 0.5*RHO*CD*dragInfo.obj.A*v*v : null;
 
@@ -372,9 +383,9 @@ function toPxFactory(r,h,d,sDeg){
   const drawLeft=50, drawTop=20, drawW=630, drawH=380, groundY=drawTop+drawH;
   const s=sDeg*Math.PI/180;
   const xrel=r*Math.cos(s);
-  const minXm=Math.min(0,xrel)-0.25;
-  const maxXm=Math.max(d+xrel,xrel,r)+0.25;
-  const maxYm=(h+r)+0.35;
+  const minXm=Math.min(0,xrel)-0.5;
+  const maxXm=Math.max(d+xrel,xrel,r)+0.5;
+  const maxYm=(h+r)+0.5;
   const scale=Math.min(drawW/(maxXm-minXm), drawH/maxYm);
   const originXpx=drawLeft-minXm*scale;
   function toPx(xm,ym){ return [originXpx+xm*scale, groundY-ym*scale]; }
@@ -422,26 +433,26 @@ function draw(res){
     const rtxt=svgEl('text',{x:rx+8,y:ry-8,fill:col,'font-size':10.5,'font-family':'IBM Plex Mono, monospace','font-weight':600});
     rtxt.textContent=`릴리즈 (s=${sDeg}°)`; sceneRoot.appendChild(rtxt);
 
-    const ex=xrel+0.4*res.sinS, ey=res.H+0.4*res.cosS;
+    const ex=xrel+0.3*res.cosS, ey=res.H+0.3*res.sinS;
     const [ax,ay]=toPx(ex,ey);
     sceneRoot.appendChild(svgEl('line',{x1:rx,y1:ry,x2:ax,y2:ay,stroke:col,'stroke-width':2.2,'marker-end':'url(#arrowhead)'}));
     const vtxt=svgEl('text',{x:ax+6,y:ay,fill:col,'font-size':10,'font-family':'IBM Plex Mono, monospace'});
     vtxt.textContent='v'; sceneRoot.appendChild(vtxt);
 
-    const N=32; let pts=[];
+    const N=40; let pts=[];
     const k = res.dragOn ? res.dragInfo.k : 0;
     const m = res.dragOn ? res.dragInfo.obj.m : 1;
     for(let i=0;i<=N;i++){
       const t=res.ttotal*i/N;
       let xm;
       if(res.dragOn){
-        const arg=1+(k/m)*res.v*res.sinS*t;
+        const arg=1+(k/m)*(res.v*res.cosS)*t;
         xm = xrel + (m/k)*Math.log(Math.max(arg,1e-9));
       } else {
-        xm = xrel + res.v*res.sinS*t;
+        xm = xrel + (res.v*res.cosS)*t;
       }
-      const ym=res.H+res.v*res.cosS*t-0.5*g*t*t;
-      pts.push(toPx(xm,ym));
+      const ym=res.H+(res.v*res.sinS)*t-0.5*g*t*t;
+      if(ym >= 0) pts.push(toPx(xm,ym));
     }
     sceneRoot.appendChild(svgEl('polyline',{points:pts.map(p=>p.join(',')).join(' '),fill:'none',stroke:col,'stroke-width':2,'stroke-dasharray': state.confirmed?'':'5 4'}));
 
@@ -475,21 +486,21 @@ function renderFormulas(res){
     lines.push(['물체', `선택: ${obj.label} · A=${obj.A} m² · 질량 m≈${obj.m}kg (표준값 가정)`]);
     lines.push(['F (항력)', `F = ½·ρ·C·A·v² = ½×${RHO}×${CD}×${obj.A}×${n(v,3)}² = <span class="res">${n(F,4)} N</span>`]);
     lines.push(['k', `k = ½·ρ·C·A = ½×${RHO}×${CD}×${obj.A} = <span class="res">${k.toFixed(6)} kg/m</span>`]);
-    lines.push(['v (수치해)', `d = (m/k)·ln(1+(k/m)·v·sin(s)·t_total(v)) 를 v에 대해 이분법으로 풀면 ⇒ <span class="res">v ≈ ${n(v,3)} m/s</span>`]);
+    lines.push(['v (수치해)', `d = (m/k)·ln(1+(k/m)·v·cos(s)·t_total(v)) 를 v에 대해 이분법으로 풀면 ⇒ <span class="res">v ≈ ${n(v,3)} m/s</span>`]);
   } else {
-    lines.push(['v (선속도)', `v = d·√( g/(2·sin(s)·(H·sin(s)+d·cos(s))) ) = ${n(d,3)}×√( ${g}/(2×${n(sinS,3)}×(${n(H,3)}×${n(sinS,3)}+${n(d,3)}×${n(cosS,3)})) ) = <span class="res">${n(v,3)} m/s</span>`]);
+    lines.push(['v (선속도)', `v = d·√( g/(2·cos(s)·(d·sin(s)+H·cos(s))) ) = ${n(d,3)}×√( ${g}/(2×${n(cosS,3)}×(${n(d,3)}×${n(sinS,3)}+${n(H,3)}×${n(cosS,3)})) ) = <span class="res">${n(v,3)} m/s</span>`]);
   }
 
-  lines.push(["t' (상승시간)", `t' = v·cos(s)/g = ${n(v,3)}×${n(cosS,3)}/${g} = <span class="res">${n(t1,3)} s</span>`]);
-  lines.push(['H_max (최고높이)', `H_max = H + v²cos²(s)/(2g) = ${n(H,3)} + ${n(v*v,3)}×${n(cosS*cosS,3)}/(2×${g}) = <span class="res">${n(Hmax,3)} m</span>`]);
-  lines.push(['t (낙하시간)', `t = √(2gH + v²cos²(s))/g = √(2×${g}×${n(H,3)} + ${n(v*v,3)}×${n(cosS*cosS,3)})/${g} = <span class="res">${n(t2,3)} s</span>`]);
+  lines.push(["t' (상승시간)", `t' = v·sin(s)/g = ${n(v,3)}×${n(sinS,3)}/${g} = <span class="res">${n(t1,3)} s</span>`]);
+  lines.push(['H_max (최고높이)', `H_max = H + v²sin²(s)/(2g) = ${n(H,3)} + ${n(v*v,3)}×${n(sinS*sinS,3)}/(2×${g}) = <span class="res">${n(Hmax,3)} m</span>`]);
+  lines.push(['t (낙하시간)', `t = √(2gH + v²sin²(s))/g = √(2×${g}×${n(H,3)} + ${n(v*v,3)}×${n(sinS*sinS,3)})/${g} = <span class="res">${n(t2,3)} s</span>`]);
   lines.push(['t_total (총 운동시간)', `t_total = t' + t = ${n(t1,3)} + ${n(t2,3)} = <span class="res">${n(ttotal,3)} s</span>`]);
 
   if(dragOn){
     const k=dragInfo.k, m=dragInfo.obj.m;
-    lines.push(['D (수평거리, 공기저항 적용)', `D = (m/k)·ln(1+(k/m)·v·sin(s)·t_total) = (${m}/${k.toFixed(6)})×ln(1+(${k.toFixed(6)}/${m})×${n(v,3)}×${n(sinS,3)}×${n(ttotal,3)}) = <span class="res">${(D*100).toFixed(1)} cm</span> (목표 ${(d*100).toFixed(0)}cm)`]);
+    lines.push(['D (수평거리, 공기저항 적용)', `D = (m/k)·ln(1+(k/m)·v·cos(s)·t_total) = (${m}/${k.toFixed(6)})×ln(1+(${k.toFixed(6)}/${m})×${n(v,3)}×${n(cosS,3)}×${n(ttotal,3)}) = <span class="res">${(D*100).toFixed(1)} cm</span> (목표 ${(d*100).toFixed(0)}cm)`]);
   } else {
-    lines.push(['D (수평거리, 검산)', `D = v·sin(s)·t_total = ${n(v,3)}×${n(sinS,3)}×${n(ttotal,3)} = <span class="res">${(D*100).toFixed(1)} cm</span> (목표 ${(d*100).toFixed(0)}cm)`]);
+    lines.push(['D (수평거리, 검산)', `D = v·cos(s)·t_total = ${n(v,3)}×${n(cosS,3)}×${n(ttotal,3)} = <span class="res">${(D*100).toFixed(1)} cm</span> (목표 ${(d*100).toFixed(0)}cm)`]);
   }
   lines.push(['T (회전 주기)', `T = 2πr/v = 2π×${n(r,2)}/${n(v,3)} = <span class="res">${n(T,3)} s/회전</span>`]);
 
