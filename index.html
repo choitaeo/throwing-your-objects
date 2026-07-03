@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>투척 시뮬레이터 · 원운동 → 포물선(+공기저항) 모델</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #10141c;
+    --panel: #161c27;
+    --panel-2: #1b2230;
+    --border: #262f3f;
+    --text: #e7e9ee;
+    --text-dim: #8b93a3;
+    --grid: #202838;
+    --live: #ffb454;
+    --confirmed: #56e0c0;
+    --danger: #ff6b6b;
+    --line: #45516a;
+  }
+  *{ box-sizing: border-box; }
+  html,body{ margin:0; padding:0; background:var(--bg); color:var(--text); font-family:'Inter',-apple-system,sans-serif; -webkit-font-smoothing:antialiased; }
+  .wrap{ max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1{ font-size: 24px; margin: 0 0 4px; font-weight:700; letter-spacing:-0.01em; }
+  .sub{ color: var(--text-dim); font-size: 13.5px; margin:0 0 24px; line-height:1.5; }
+  .grid{ display:grid; grid-template-columns: 340px 1fr; gap: 18px; }
+  @media (max-width: 860px){ .grid{ grid-template-columns: 1fr; } }
+  .panel{ background: var(--panel); border:1px solid var(--border); border-radius:10px; padding: 18px 18px 20px; }
+  .panel + .panel{ margin-top: 18px; }
+  .seg{ display:flex; border:1px solid var(--border); border-radius:8px; overflow:hidden; margin-bottom:16px; }
+  .seg button{ flex:1; background:var(--panel-2); border:none; color:var(--text-dim); font-family:'Inter'; font-size:12px; font-weight:600; padding:9px 5px; cursor:pointer; transition: background .15s, color .15s; }
+  .seg button.active{ background: #24304a; color: var(--text); }
+  .seg button:not(:last-child){ border-right:1px solid var(--border); }
+  .field{ margin-bottom: 16px; }
+  .field label{ display:flex; justify-content:space-between; align-items:baseline; font-size:12.5px; color: var(--text-dim); margin-bottom:6px; font-family:'IBM Plex Mono', monospace; letter-spacing:.02em; }
+  .field label .val{ color: var(--live); font-weight:600; transition: color .15s; }
+  .field.confirmed label .val{ color: var(--confirmed); }
+  input[type=range]{ width:100%; accent-color: var(--live); height:4px; margin: 4px 0 8px; }
+  .field.confirmed input[type=range]{ accent-color: var(--confirmed); }
+  input[type=number], select{ width:100%; background:var(--panel-2); border:1px solid var(--border); color:var(--text); font-family:'IBM Plex Mono', monospace; font-size:13px; padding:7px 9px; border-radius:6px; outline:none; }
+  input[type=number]:focus, select:focus{ border-color: var(--live); }
+  .field.confirmed input[type=number]{ border-color: var(--confirmed); }
+  .readonly{ opacity:.7; }
+  .hint{ font-size:11px; color:var(--text-dim); margin-top:4px; }
+  .divider{ height:1px; background:var(--border); margin:18px 0; }
+  .readout{ display:grid; grid-template-columns: repeat(auto-fit,minmax(105px,1fr)); gap:10px; margin-top: 4px; }
+  .ro-cell{ background: var(--panel-2); border:1px solid var(--border); border-radius:8px; padding: 10px 10px 8px; }
+  .ro-cell .k{ font-size:10.5px; color:var(--text-dim); font-family:'IBM Plex Mono',monospace; text-transform:uppercase; letter-spacing:.06em; }
+  .ro-cell .v{ font-family:'IBM Plex Mono',monospace; font-size:18px; font-weight:600; margin-top:3px; }
+  .ro-cell .u{ font-size:10.5px; color:var(--text-dim); margin-left:3px; }
+  .v.live{ color: var(--live); }
+  .v.confirmed{ color: var(--confirmed); }
+  .v.err{ color: var(--danger); font-size:13px; }
+  .status{ margin-top:12px; font-size:12.5px; font-family:'IBM Plex Mono', monospace; padding:8px 10px; border-radius:6px; border:1px solid var(--border); color: var(--text-dim); }
+  .status.ok{ color: var(--confirmed); border-color: rgba(86,224,192,.35); background: rgba(86,224,192,.06);}
+  .status.warn{ color: var(--danger); border-color: rgba(255,107,107,.35); background: rgba(255,107,107,.06);}
+  .status.draft{ color: var(--live); border-color: rgba(255,180,84,.35); background: rgba(255,180,84,.06); }
+  svg{ width:100%; height:auto; display:block; }
+  .diagram-panel{ padding-top:14px; }
+  .diagram-title{ font-size:12.5px; color:var(--text-dim); font-family:'IBM Plex Mono',monospace; margin: 0 0 10px 4px; letter-spacing:.04em;}
+  .formula-list{ display:flex; flex-direction:column; gap:9px; margin-top:6px; }
+  .fline{ background:var(--panel-2); border:1px solid var(--border); border-radius:8px; padding:9px 11px; font-family:'IBM Plex Mono', monospace; font-size:11.8px; line-height:1.55; color: var(--text-dim); white-space:normal; word-break:break-word; }
+  .fline .tag{ display:inline-block; font-size:10px; color:var(--text-dim); background:#232c3d; border-radius:4px; padding:1px 6px; margin-right:8px; letter-spacing:.04em; }
+  .fline.confirmed{ color: var(--text); border-color: rgba(86,224,192,.3); }
+  .fline.confirmed .res{ color: var(--confirmed); font-weight:600; }
+  .fline.draft{ color: var(--text); border-color: rgba(255,180,84,.25); }
+  .fline.draft .res{ color: var(--live); font-weight:600; }
+  .metro{ display:flex; align-items:center; gap:12px; margin-top:14px; flex-wrap:wrap; }
+  .metro button{ background: var(--panel-2); border:1px solid var(--border); color:var(--text); font-family:'Inter'; font-weight:600; font-size:13px; padding:9px 16px; border-radius:8px; cursor:pointer; transition: background .15s, border-color .15s; }
+  .metro button:hover{ border-color: var(--confirmed); }
+  .metro button:disabled{ opacity:.4; cursor:not-allowed; }
+  .metro .beat{ width:12px; height:12px; border-radius:50%; background:var(--border); transition: background .08s, transform .08s; }
+  .metro .beat.on{ background: var(--confirmed); transform: scale(1.4); }
+  .metro .beat.strong.on{ background: #ffd88a; transform: scale(1.7); }
+  .metro .metroLabel{ font-size:11.5px; color:var(--text-dim); font-family:'IBM Plex Mono', monospace; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>투척 궤적 시뮬레이터</h1>
+  <p class="sub">팔-지면 각(s), 팔 길이(r), 어깨 높이(h), 목표거리(d)로 필요한 선속도·회전주기를 계산합니다. 모든 수식은 입력하는 즉시 숫자가 대입되어 실시간으로 갱신됩니다. Enter/슬라이더 해제 시 진한 색(확정)으로 강조됩니다.</p>
+
+  <div class="grid">
+    <div>
+      <div class="panel">
+        <div class="seg" id="modeSeg">
+          <button data-mode="direct">팔길이/어깨높이 직접입력</button>
+          <button class="active" data-mode="simple">성별+키로 간편입력</button>
+        </div>
+
+        <div id="directFields" style="display:none;">
+          <div class="field" data-key="r">
+            <label>팔 길이 (r) <span class="val" id="rVal">0.75</span> m</label>
+            <input type="range" id="rRange" min="0.10" max="1.20" step="0.01" value="0.75">
+            <input type="number" id="rNum" min="0.10" max="1.20" step="0.01" value="0.75">
+          </div>
+          <div class="field" data-key="h">
+            <label>어깨 높이 (h) <span class="val" id="hVal">1.39</span> m</label>
+            <input type="range" id="hRange" min="0.10" max="2.00" step="0.01" value="1.39">
+            <input type="number" id="hNum" min="0.10" max="2.00" step="0.01" value="1.39">
+          </div>
+        </div>
+
+        <div id="simpleFields">
+          <div class="field">
+            <label>성별</label>
+            <select id="genderSel">
+              <option value="male" selected>남성</option>
+              <option value="female">여성</option>
+            </select>
+          </div>
+          <div class="field" data-key="height">
+            <label>키 (cm) <span class="val" id="heightVal">170</span></label>
+            <input type="range" id="heightRange" min="140" max="200" step="1" value="170">
+            <input type="number" id="heightNum" min="140" max="200" step="1" value="170">
+            <div class="hint">표준 성인 남성 기준값(170cm)으로 시작합니다. 팔길이≈키×0.44, 어깨높이≈키×0.82 추정치.</div>
+          </div>
+          <div class="readonly" style="display:flex; gap:10px; font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--text-dim);">
+            <span>r ≈ <b id="rDerived" style="color:var(--text)">0.75</b> m</span>
+            <span>h ≈ <b id="hDerived" style="color:var(--text)">1.39</b> m</span>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field" data-key="s">
+          <label>각도 s (팔-지면 각) <span class="val" id="sVal">90°</span></label>
+          <input type="range" id="sRange" min="1" max="179" step="1" value="90">
+          <input type="number" id="sNum" min="1" max="179" step="1" value="90">
+          <div class="hint">0°=팔을 지면과 수평으로 뻗음, 90°=팔을 수직으로 위로 뻗음(원 꼭대기)</div>
+        </div>
+
+        <div class="field" data-key="d">
+          <label>낙하지점 (d, 목표거리) <span class="val" id="dVal">267</span> cm</label>
+          <input type="range" id="dRange" min="10" max="500" step="1" value="267">
+          <input type="number" id="dNum" min="10" max="500" step="1" value="267">
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="seg" id="dragSeg">
+          <button class="active" data-drag="off">공기저항 미적용</button>
+          <button data-drag="on">공기저항 적용</button>
+        </div>
+        <div id="dragObjectField" style="display:none;">
+          <label style="font-size:12.5px; color:var(--text-dim); font-family:'IBM Plex Mono',monospace; display:block; margin-bottom:6px;">물체 선택</label>
+          <div class="seg" id="objSeg">
+            <button data-obj="pingpong">탁구공</button>
+            <button class="active" data-obj="baseball">야구공</button>
+            <button data-obj="basketball">농구공</button>
+          </div>
+          <div class="hint">항력방정식 F=½ρCAv² · ρ=1.204kg/m³, C=0.5(구형), A·질량은 물체별 표준값 사용</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="diagram-title" style="margin:0 0 10px;">계산 결과</div>
+        <div class="readout">
+          <div class="ro-cell"><div class="k">선속도 v</div><div class="v" id="vOut">—</div></div>
+          <div class="ro-cell"><div class="k">회전 주기 T</div><div class="v" id="tOut">—</div></div>
+          <div class="ro-cell"><div class="k">최고높이</div><div class="v" id="hmaxOut">—</div></div>
+          <div class="ro-cell"><div class="k">운동시간</div><div class="v" id="ttotalOut">—</div></div>
+          <div class="ro-cell"><div class="k">수평거리(검산)</div><div class="v" id="dOut">—</div></div>
+        </div>
+        <div class="status draft" id="statusBox">값을 입력하면 실시간으로 계산됩니다.</div>
+
+        <div class="metro">
+          <button id="playBtn" disabled>▶ 메트로놈 (강 1 · 약 3)</button>
+          <div class="beat strong" id="beatDot"></div>
+          <span class="metroLabel" id="metroLabel">값을 입력하면 재생할 수 있어요</span>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel diagram-panel">
+        <div class="diagram-title">인간 모형 · 투척 지점 모형 · 포물선 모형</div>
+        <svg id="scene" viewBox="0 0 720 460" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrowhead" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L0,6 L7,3 z" fill="var(--live)" id="arrowFill"></path>
+            </marker>
+          </defs>
+          <g id="sceneRoot"></g>
+        </svg>
+      </div>
+
+      <div class="panel">
+        <div class="diagram-title">수식 유도 과정 (실시간 대입)</div>
+        <div class="formula-list" id="formulaList"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const g = 9.8;
+const RHO = 1.204, CD = 0.5;
+const OBJS = {
+  pingpong:   {label:'탁구공', A:0.001257, m:0.0027},
+  baseball:   {label:'야구공', A:0.004301, m:0.145},
+  basketball: {label:'농구공', A:0.045617, m:0.600}
+};
+const RATIOS = { male: {shoulder:0.818, arm:0.44}, female: {shoulder:0.803, arm:0.43} };
+
+const state = {
+  mode:'simple', gender:'male', heightCm:170,
+  r:0.748, h:1.3906, sDeg:90, dCm:267,
+  dragOn:false, obj:'baseball',
+  confirmed:true
+};
+
+const el = id => document.getElementById(id);
+const rRange=el('rRange'), rNum=el('rNum'), rVal=el('rVal');
+const hRange=el('hRange'), hNum=el('hNum'), hVal=el('hVal');
+const sRange=el('sRange'), sNum=el('sNum'), sVal=el('sVal');
+const dRange=el('dRange'), dNum=el('dNum'), dVal=el('dVal');
+const heightRange=el('heightRange'), heightNum=el('heightNum'), heightVal=el('heightVal');
+const genderSel=el('genderSel');
+const rDerived=el('rDerived'), hDerived=el('hDerived');
+const vOut=el('vOut'), tOut=el('tOut'), hmaxOut=el('hmaxOut'), ttotalOut=el('ttotalOut'), dOut=el('dOut');
+const statusBox=el('statusBox');
+const sceneRoot=el('sceneRoot');
+const directFields=el('directFields'), simpleFields=el('simpleFields');
+const formulaList=el('formulaList');
+const playBtn=el('playBtn'), beatDot=el('beatDot'), metroLabel=el('metroLabel');
+const dragObjectField=el('dragObjectField');
+
+let currentRes = {ok:false};
+
+document.getElementById('modeSeg').addEventListener('click', e=>{
+  const btn=e.target.closest('button'); if(!btn) return;
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  state.mode=btn.dataset.mode;
+  directFields.style.display = state.mode==='direct' ? '' : 'none';
+  simpleFields.style.display = state.mode==='simple' ? '' : 'none';
+  markDraft(); syncSimpleDerived(); update();
+});
+
+document.getElementById('dragSeg').addEventListener('click', e=>{
+  const btn=e.target.closest('button'); if(!btn) return;
+  document.querySelectorAll('#dragSeg button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  state.dragOn = btn.dataset.drag==='on';
+  dragObjectField.style.display = state.dragOn ? '' : 'none';
+  markDraft(); update();
+});
+
+document.getElementById('objSeg').addEventListener('click', e=>{
+  const btn=e.target.closest('button'); if(!btn) return;
+  document.querySelectorAll('#objSeg button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  state.obj = btn.dataset.obj;
+  markDraft(); update();
+});
+
+function pair(rangeEl, numEl, key, labelEl, suffix, decimals){
+  const onLive=(v)=>{
+    state[key]=v;
+    if(labelEl) labelEl.textContent=(decimals!=null? v.toFixed(decimals): v)+(suffix||'');
+    markDraft(); update();
+  };
+  rangeEl.addEventListener('input', ()=>{ numEl.value=rangeEl.value; onLive(parseFloat(rangeEl.value)); });
+  rangeEl.addEventListener('change', ()=>{ confirmNow(); });
+  numEl.addEventListener('input', ()=>{ rangeEl.value=numEl.value; onLive(parseFloat(numEl.value)||0); });
+  numEl.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); confirmNow(); } });
+}
+pair(rRange, rNum, 'r', rVal, '', 2);
+pair(hRange, hNum, 'h', hVal, '', 2);
+pair(sRange, sNum, 'sDeg', sVal, '°', 0);
+pair(dRange, dNum, 'dCm', dVal, '', 0);
+
+heightRange.addEventListener('input', ()=>{ heightNum.value=heightRange.value; state.heightCm=+heightRange.value; heightVal.textContent=heightRange.value; markDraft(); syncSimpleDerived(); update(); });
+heightRange.addEventListener('change', ()=>{ confirmNow(); });
+heightNum.addEventListener('input', ()=>{ heightRange.value=heightNum.value; state.heightCm=+heightNum.value||170; heightVal.textContent=heightNum.value; markDraft(); syncSimpleDerived(); update(); });
+heightNum.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); confirmNow(); } });
+genderSel.addEventListener('change', ()=>{ state.gender=genderSel.value; markDraft(); syncSimpleDerived(); update(); });
+
+function syncSimpleDerived(){
+  const ratio=RATIOS[state.gender];
+  const r=+(state.heightCm/100*ratio.arm).toFixed(3);
+  const h=+(state.heightCm/100*ratio.shoulder).toFixed(3);
+  rDerived.textContent=r.toFixed(2);
+  hDerived.textContent=h.toFixed(2);
+}
+
+function markDraft(){
+  state.confirmed=false;
+  document.querySelectorAll('.field').forEach(f=>f.classList.remove('confirmed'));
+  [vOut,tOut,hmaxOut,ttotalOut,dOut].forEach(o=>{o.classList.remove('confirmed'); o.classList.add('live');});
+  el('arrowFill').setAttribute('fill','var(--live)');
+}
+function confirmNow(){
+  state.confirmed=true;
+  document.querySelectorAll('.field').forEach(f=>f.classList.add('confirmed'));
+  [vOut,tOut,hmaxOut,ttotalOut,dOut].forEach(o=>{o.classList.remove('live'); o.classList.add('confirmed');});
+  el('arrowFill').setAttribute('fill','var(--confirmed)');
+  update();
+}
+
+// ---------- physics ----------
+function verticalFromV(v,sinS,cosS,H){
+  const t1=v*cosS/g;
+  const Hmax=H+(v*v*cosS*cosS)/(2*g);
+  const under=2*g*H+v*v*cosS*cosS;
+  const t2=Math.sqrt(Math.max(under,0))/g;
+  return {t1,Hmax,t2,ttotal:t1+t2};
+}
+function noDragSolveV(sinS,cosS,H,d){
+  const denom=2*sinS*(H*sinS+d*cosS);
+  if(denom<=0) return null;
+  const v2=g*d*d/denom;
+  if(!isFinite(v2)||v2<=0) return null;
+  return Math.sqrt(v2);
+}
+function dragDistance(v,sinS,cosS,H,k,m){
+  const vt=verticalFromV(v,sinS,cosS,H);
+  if(!isFinite(vt.ttotal)||vt.ttotal<=0) return -Infinity;
+  const arg=1+(k/m)*v*sinS*vt.ttotal;
+  if(arg<=0) return -Infinity;
+  return (m/k)*Math.log(arg);
+}
+function dragSolveV(sinS,cosS,H,d,k,m){
+  let lo=1e-3, hi=150;
+  if(dragDistance(hi,sinS,cosS,H,k,m) < d) return null;
+  for(let i=0;i<80;i++){
+    const mid=(lo+hi)/2;
+    if(dragDistance(mid,sinS,cosS,H,k,m) < d) lo=mid; else hi=mid;
+  }
+  return (lo+hi)/2;
+}
+
+function compute(){
+  let r=state.r, h=state.h;
+  if(state.mode==='simple'){
+    const ratio=RATIOS[state.gender];
+    r=+(state.heightCm/100*ratio.arm).toFixed(3);
+    h=+(state.heightCm/100*ratio.shoulder).toFixed(3);
+    state.r=r; state.h=h;
+  }
+  const s=state.sDeg*Math.PI/180;
+  const sinS=Math.sin(s), cosS=Math.cos(s);
+  const H=h+r*sinS;
+  const d=state.dCm/100;
+
+  let v, dragInfo=null;
+  if(state.dragOn){
+    const obj=OBJS[state.obj];
+    const k=0.5*RHO*CD*obj.A;
+    v=dragSolveV(sinS,cosS,H,d,k,obj.m);
+    dragInfo={obj,k};
+  } else {
+    v=noDragSolveV(sinS,cosS,H,d);
+  }
+  if(v==null || !isFinite(v) || v<=0) return {ok:false};
+
+  const vt=verticalFromV(v,sinS,cosS,H);
+  if(!isFinite(vt.ttotal)||vt.ttotal<=0) return {ok:false};
+
+  const D = state.dragOn ? dragDistance(v,sinS,cosS,H,dragInfo.k,dragInfo.obj.m) : v*sinS*vt.ttotal;
+  const T = 2*Math.PI*r/v;
+  const F = state.dragOn ? 0.5*RHO*CD*dragInfo.obj.A*v*v : null;
+
+  return {ok:true, r,h,sDeg:state.sDeg,d,sinS,cosS,H,v,t1:vt.t1,Hmax:vt.Hmax,t2:vt.t2,ttotal:vt.ttotal,D,T,dragOn:state.dragOn,dragInfo,F};
+}
+
+// ---------- drawing ----------
+function toPxFactory(r,h,d,sDeg){
+  const drawLeft=50, drawTop=20, drawW=630, drawH=380, groundY=drawTop+drawH;
+  const s=sDeg*Math.PI/180;
+  const xrel=r*Math.cos(s);
+  const minXm=Math.min(0,xrel)-0.25;
+  const maxXm=Math.max(d+xrel,xrel,r)+0.25;
+  const maxYm=(h+r)+0.35;
+  const scale=Math.min(drawW/(maxXm-minXm), drawH/maxYm);
+  const originXpx=drawLeft-minXm*scale;
+  function toPx(xm,ym){ return [originXpx+xm*scale, groundY-ym*scale]; }
+  return {toPx, groundY, scale, drawLeft, drawW, minXm, maxXm, xrel};
+}
+function svgEl(tag, attrs){
+  const nn=document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for(const k in attrs) nn.setAttribute(k, attrs[k]);
+  return nn;
+}
+function draw(res){
+  sceneRoot.innerHTML='';
+  const {r,h,dCm,sDeg}=state;
+  const d=dCm/100;
+  const geo=toPxFactory(r,h,d,sDeg);
+  const {toPx, groundY, drawLeft, drawW, xrel, scale}=geo;
+  const col = state.confirmed ? 'var(--confirmed)' : 'var(--live)';
+
+  for(let x=Math.ceil(geo.minXm); x<=Math.floor(geo.maxXm); x++){
+    const [px]=toPx(x,0);
+    sceneRoot.appendChild(svgEl('line',{x1:px,y1:20,x2:px,y2:groundY,stroke:'var(--grid)','stroke-width':1}));
+  }
+  sceneRoot.appendChild(svgEl('line',{x1:drawLeft-40,y1:groundY,x2:drawLeft+drawW+30,y2:groundY,stroke:'var(--line)','stroke-width':1.5}));
+  const gtxt=svgEl('text',{x:drawLeft-38,y:groundY-6,fill:'var(--text-dim)','font-size':10,'font-family':'IBM Plex Mono, monospace'});
+  gtxt.textContent='0 (지면)'; sceneRoot.appendChild(gtxt);
+
+  const [fx,fy]=toPx(0,0);
+  const [hipx,hipy]=toPx(0,h*0.48);
+  const [shx,shy]=toPx(0,h);
+  sceneRoot.appendChild(svgEl('line',{x1:hipx,y1:hipy,x2:fx-14,y2:fy,stroke:'var(--text-dim)','stroke-width':3}));
+  sceneRoot.appendChild(svgEl('line',{x1:hipx,y1:hipy,x2:fx+8,y2:fy,stroke:'var(--text-dim)','stroke-width':3}));
+  sceneRoot.appendChild(svgEl('line',{x1:hipx,y1:hipy,x2:shx,y2:shy,stroke:'var(--text-dim)','stroke-width':4}));
+  const headR=Math.max(6, scale*0.09);
+  sceneRoot.appendChild(svgEl('circle',{cx:shx,cy:shy-headR-4,r:headR,fill:'none',stroke:'var(--text-dim)','stroke-width':3}));
+  sceneRoot.appendChild(svgEl('circle',{cx:shx,cy:shy,r:3.5,fill:'var(--text)'}));
+  const ltxt=svgEl('text',{x:shx+8,y:shy-6,fill:'var(--text-dim)','font-size':10,'font-family':'IBM Plex Mono, monospace'});
+  ltxt.textContent=`어깨 h=${h.toFixed(2)}m`; sceneRoot.appendChild(ltxt);
+
+  sceneRoot.appendChild(svgEl('circle',{cx:shx,cy:shy,r:r*scale,fill:'none',stroke:col,'stroke-width':1.3,'stroke-dasharray':'4 4',opacity:0.55}));
+
+  if(res.ok){
+    const [rx,ry]=toPx(xrel,res.H);
+    sceneRoot.appendChild(svgEl('line',{x1:shx,y1:shy,x2:rx,y2:ry,stroke:col,'stroke-width':2.5}));
+    sceneRoot.appendChild(svgEl('circle',{cx:rx,cy:ry,r:5,fill:col}));
+    const rtxt=svgEl('text',{x:rx+8,y:ry-8,fill:col,'font-size':10.5,'font-family':'IBM Plex Mono, monospace','font-weight':600});
+    rtxt.textContent=`릴리즈 (s=${sDeg}°)`; sceneRoot.appendChild(rtxt);
+
+    const ex=xrel+0.4*res.sinS, ey=res.H+0.4*res.cosS;
+    const [ax,ay]=toPx(ex,ey);
+    sceneRoot.appendChild(svgEl('line',{x1:rx,y1:ry,x2:ax,y2:ay,stroke:col,'stroke-width':2.2,'marker-end':'url(#arrowhead)'}));
+    const vtxt=svgEl('text',{x:ax+6,y:ay,fill:col,'font-size':10,'font-family':'IBM Plex Mono, monospace'});
+    vtxt.textContent='v'; sceneRoot.appendChild(vtxt);
+
+    const N=32; let pts=[];
+    const k = res.dragOn ? res.dragInfo.k : 0;
+    const m = res.dragOn ? res.dragInfo.obj.m : 1;
+    for(let i=0;i<=N;i++){
+      const t=res.ttotal*i/N;
+      let xm;
+      if(res.dragOn){
+        const arg=1+(k/m)*res.v*res.sinS*t;
+        xm = xrel + (m/k)*Math.log(Math.max(arg,1e-9));
+      } else {
+        xm = xrel + res.v*res.sinS*t;
+      }
+      const ym=res.H+res.v*res.cosS*t-0.5*g*t*t;
+      pts.push(toPx(xm,ym));
+    }
+    sceneRoot.appendChild(svgEl('polyline',{points:pts.map(p=>p.join(',')).join(' '),fill:'none',stroke:col,'stroke-width':2,'stroke-dasharray': state.confirmed?'':'5 4'}));
+
+    const [lx,ly]=toPx(xrel+d,0);
+    sceneRoot.appendChild(svgEl('line',{x1:lx-7,y1:ly-14,x2:lx+7,y2:ly-14,stroke:col,'stroke-width':2}));
+    sceneRoot.appendChild(svgEl('line',{x1:lx,y1:ly-14,x2:lx,y2:ly,stroke:col,'stroke-width':2}));
+    const dtxt=svgEl('text',{x:lx+9,y:ly-10,fill:col,'font-size':10.5,'font-family':'IBM Plex Mono, monospace','font-weight':600});
+    dtxt.textContent=`목표 d=${(d*100).toFixed(0)}cm`; sceneRoot.appendChild(dtxt);
+  } else {
+    const etxt=svgEl('text',{x:drawLeft, y:35, fill:'var(--danger)','font-size':12,'font-family':'IBM Plex Mono, monospace'});
+    etxt.textContent='이 조합으로는 목표 지점에 도달할 수 없습니다 (각도/거리/물체 확인)';
+    sceneRoot.appendChild(etxt);
+  }
+}
+
+function deg(v){ return v.toFixed(0)+'°'; }
+function n(v,d=3){ return isFinite(v) ? v.toFixed(d) : '?'; }
+
+function renderFormulas(res){
+  const cls = state.confirmed ? 'confirmed' : 'draft';
+  if(!res.ok){
+    formulaList.innerHTML = `<div class="fline ${cls}"><span class="tag">상태</span>현재 값으로는 계산이 불가능합니다. 각도/거리/팔길이/어깨높이(또는 물체 종류)를 조정해보세요.</div>`;
+    return;
+  }
+  const {r,h,sDeg,d,sinS,cosS,H,v,t1,Hmax,t2,ttotal,D,T,dragOn,dragInfo,F} = res;
+  const lines=[];
+  lines.push(['H (물체 높이)', `H = h + r·sin(s) = ${n(h,2)} + ${n(r,2)}×sin(${deg(sDeg)}) = <span class="res">${n(H,3)} m</span>`]);
+
+  if(dragOn){
+    const obj=dragInfo.obj, k=dragInfo.k;
+    lines.push(['물체', `선택: ${obj.label} · A=${obj.A} m² · 질량 m≈${obj.m}kg (표준값 가정)`]);
+    lines.push(['F (항력)', `F = ½·ρ·C·A·v² = ½×${RHO}×${CD}×${obj.A}×${n(v,3)}² = <span class="res">${n(F,4)} N</span>`]);
+    lines.push(['k', `k = ½·ρ·C·A = ½×${RHO}×${CD}×${obj.A} = <span class="res">${k.toFixed(6)} kg/m</span>`]);
+    lines.push(['v (수치해)', `d = (m/k)·ln(1+(k/m)·v·sin(s)·t_total(v)) 를 v에 대해 이분법으로 풀면 ⇒ <span class="res">v ≈ ${n(v,3)} m/s</span>`]);
+  } else {
+    lines.push(['v (선속도)', `v = d·√( g/(2·sin(s)·(H·sin(s)+d·cos(s))) ) = ${n(d,3)}×√( ${g}/(2×${n(sinS,3)}×(${n(H,3)}×${n(sinS,3)}+${n(d,3)}×${n(cosS,3)})) ) = <span class="res">${n(v,3)} m/s</span>`]);
+  }
+
+  lines.push(["t' (상승시간)", `t' = v·cos(s)/g = ${n(v,3)}×${n(cosS,3)}/${g} = <span class="res">${n(t1,3)} s</span>`]);
+  lines.push(['H_max (최고높이)', `H_max = H + v²cos²(s)/(2g) = ${n(H,3)} + ${n(v*v,3)}×${n(cosS*cosS,3)}/(2×${g}) = <span class="res">${n(Hmax,3)} m</span>`]);
+  lines.push(['t (낙하시간)', `t = √(2gH + v²cos²(s))/g = √(2×${g}×${n(H,3)} + ${n(v*v,3)}×${n(cosS*cosS,3)})/${g} = <span class="res">${n(t2,3)} s</span>`]);
+  lines.push(['t_total (총 운동시간)', `t_total = t' + t = ${n(t1,3)} + ${n(t2,3)} = <span class="res">${n(ttotal,3)} s</span>`]);
+
+  if(dragOn){
+    const k=dragInfo.k, m=dragInfo.obj.m;
+    lines.push(['D (수평거리, 공기저항 적용)', `D = (m/k)·ln(1+(k/m)·v·sin(s)·t_total) = (${m}/${k.toFixed(6)})×ln(1+(${k.toFixed(6)}/${m})×${n(v,3)}×${n(sinS,3)}×${n(ttotal,3)}) = <span class="res">${(D*100).toFixed(1)} cm</span> (목표 ${(d*100).toFixed(0)}cm)`]);
+  } else {
+    lines.push(['D (수평거리, 검산)', `D = v·sin(s)·t_total = ${n(v,3)}×${n(sinS,3)}×${n(ttotal,3)} = <span class="res">${(D*100).toFixed(1)} cm</span> (목표 ${(d*100).toFixed(0)}cm)`]);
+  }
+  lines.push(['T (회전 주기)', `T = 2πr/v = 2π×${n(r,2)}/${n(v,3)} = <span class="res">${n(T,3)} s/회전</span>`]);
+
+  formulaList.innerHTML = lines.map(([tag,f])=>`<div class="fline ${cls}"><span class="tag">${tag}</span>${f}</div>`).join('');
+}
+
+function update(){
+  const res = compute();
+  currentRes = res;
+  draw(res);
+  renderFormulas(res);
+
+  if(res.ok){
+    vOut.innerHTML=res.v.toFixed(2)+' <span class="u">m/s</span>';
+    tOut.innerHTML=res.T.toFixed(2)+' <span class="u">s/회전</span>';
+    hmaxOut.innerHTML=res.Hmax.toFixed(2)+' <span class="u">m</span>';
+    ttotalOut.innerHTML=res.ttotal.toFixed(2)+' <span class="u">s</span>';
+    dOut.innerHTML=(res.D*100).toFixed(0)+' <span class="u">cm</span>';
+    statusBox.className = state.confirmed ? 'status ok' : 'status draft';
+    statusBox.textContent = state.confirmed
+      ? `확정됨 — 약 ${res.T.toFixed(2)}초당 1회전으로 팔을 돌리면 ${state.dCm}cm 지점에 떨어집니다.`
+      : '실시간 계산 중 (Enter 또는 슬라이더에서 손을 떼면 확정 표시)';
+    playBtn.disabled=false;
+    metroLabel.textContent = `T = ${res.T.toFixed(2)}s · 강 1 + 약 3 (각 ${(res.T/4).toFixed(2)}s)`;
+  } else {
+    vOut.innerHTML=tOut.innerHTML=hmaxOut.innerHTML=ttotalOut.innerHTML=dOut.innerHTML='<span class="err">—</span>';
+    statusBox.className='status warn';
+    statusBox.textContent='도달 불가능한 조합입니다. 각도·거리·팔길이·어깨높이·물체를 조정해보세요.';
+    playBtn.disabled=true;
+    if(metronomeRunning) stopMetronome();
+    metroLabel.textContent='도달 불가능 — 값을 조정해주세요';
+  }
+}
+
+// ---------- metronome: 강 1 + 약 3 subdivision ----------
+let audioCtx=null;
+function beep(freq, gainPeak, dur, strong){
+  if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  const t0=audioCtx.currentTime;
+  const osc=audioCtx.createOscillator();
+  const gainNode=audioCtx.createGain();
+  osc.type='sine'; osc.frequency.value=freq;
+  gainNode.gain.setValueAtTime(0,t0);
+  gainNode.gain.linearRampToValueAtTime(gainPeak, t0+0.006);
+  gainNode.gain.exponentialRampToValueAtTime(0.001, t0+dur);
+  osc.connect(gainNode); gainNode.connect(audioCtx.destination);
+  osc.start(t0); osc.stop(t0+dur+0.02);
+  beatDot.classList.toggle('strong', strong);
+  beatDot.classList.add('on');
+  setTimeout(()=>beatDot.classList.remove('on'), strong?150:90);
+}
+let metronomeRunning=false, metronomeTimer=null, beatIndex=0;
+function tick(){
+  if(!metronomeRunning) return;
+  const strong = (beatIndex%4===0);
+  if(strong) beep(660, 0.34, 0.13, true);
+  else beep(430, 0.16, 0.08, false);
+  beatIndex++;
+  const T = currentRes.ok ? currentRes.T : 1;
+  const subMs = (T/4)*1000;
+  metronomeTimer = setTimeout(tick, subMs);
+}
+function startMetronome(){
+  if(!currentRes.ok) return;
+  metronomeRunning=true; beatIndex=0; playBtn.textContent='⏸ 정지';
+  tick();
+}
+function stopMetronome(){
+  metronomeRunning=false; clearTimeout(metronomeTimer); playBtn.textContent='▶ 메트로놈 (강 1 · 약 3)';
+}
+playBtn.addEventListener('click', ()=>{ metronomeRunning ? stopMetronome() : startMetronome(); });
+
+syncSimpleDerived();
+update();
+</script>
+</body>
+</html>
